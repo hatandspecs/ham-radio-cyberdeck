@@ -42,8 +42,18 @@ That means, on start:
 
 * **fldigi is stopped.** Not asked to release the audio: stopped.
   `systemctl stop cyberdeck-fldigi` is the mechanism, and the deck already
-  has the machinery to put it back — `_restore_mode` reapplies the
+  has the machinery to put it back — `_apply_radio_startup` reapplies the
   remembered modem and carrier, and `test_cold_boot.py` guards it.
+
+  **Putting it back is not automatic in the way this once implied.**
+  `_apply_radio_startup` runs behind `_startup_done`, which latches True on
+  the deck's own cold boot and never clears, so a fldigi that comes back
+  later was never corrected: it stayed in the mode fldigi itself saved, and
+  `_persist_settled` then wrote that mode to the state file. That is the
+  2026-11-28 "always starts up in CW" fault. `_watch_fldigi_restart` now
+  re-arms the startup on a reconnect, which is what makes the sentence above
+  true for a session ending as well as for a power-on. See
+  `audio_gain_staging.md` and AGENTS.md.
 
   **Measured on the deck, 2026-10-16, rather than assumed.** Sharing the
   card was the cheaper design if it worked, and it does not:
@@ -503,41 +513,58 @@ Transmit off is a receive-only monitor; all three on is a beacon.
 > own, and the measured values for this station.
 
 
-**Transmit is a digital amplitude. Receive is the ALSA mixer.** The asymmetry
-is not an inconsistency; it follows from what each side can reach without
-affecting the digimodes.
+**WSPR transmit has TWO stages; the digimodes have one.** That is the real
+asymmetry, and it is the hardware's rather than a design choice: fldigi's own
+output level is not reachable over XML-RPC, so the digimodes have only the
+mixer.
 
 `WSPR_TX_LEVEL` scales the samples where the beacon is rendered
-(`wsprtx.Transmitter.level`, a percent of full scale). The ALSA *playback*
-mixer would have been the obvious place and is the wrong one: fldigi shares
-it, so turning WSPR down there turns the digimodes down with it. Nothing but
-WSPR plays the rendered file, so scaling it cannot affect anything else. A
-level change drops the cached render, or the next beacon goes out at the old
-amplitude and the operator watches a power meter that does not move. The
-test tone uses the same amplitude, because a tone sent at a level the beacon
-will not use calibrates a transmission that never happens.
+(`wsprtx.Transmitter.level`, a percent of full scale) and is the **fine**
+adjustment, 1% steps of about 0.9 dB. `WSPR_TX_DRIVE` sets the ALSA
+*playback* mixer, control `Speaker`, and is the **coarse** one, ~1 dB per
+raw step over 37 steps. Nothing but WSPR plays the rendered file, so scaling
+it cannot affect anything else. A level change drops the cached render, or
+the next beacon goes out at the old amplitude and the operator watches a
+power meter that does not move. The test tone uses the same amplitude,
+because a tone sent at a level the beacon will not use calibrates a
+transmission that never happens.
 
-Measured on the deck, 2026-10-17: at 50% the radio made close to 10 W with
-its power control set to 5 W and the ALC half-scale. The level is the
+**Using the playback mixer here was once thought unsafe because fldigi
+shares it. It is safe, and leaving it out was the fault.** For one afternoon
+the mixer was pinned at 100% on exactly that reasoning, which threw away
+about 20 dB and moved the operator's ALC threshold to 1% -- the minimum
+`WSPR_TX_LEVEL` has, so one usable setting and no headroom. Each area now
+asserts its own values on arrival (`Deck._apply_area_levels`), so sharing
+the control costs nothing. Settled 2026-11-28 at `WSPR_TX_LEVEL` **9%** over
+`WSPR_TX_DRIVE` **50%**, about -39.4 dB in total; 11% engages the ALC.
+
+Measured on the deck, 2026-10-17: at 50% level the radio made close to 10 W
+with its power control set to 5 W and the ALC half-scale. The level is the
 control that was missing, not a refinement.
 
-`WSPR_RX_GAIN` sets the capture mixer, which fldigi also uses — **and that is
-safe only because WSPR owns the codec exclusively.** fldigi is stopped before
-anything is captured (§2), so the control is unobserved for the length of a
-session. `wsprgain.Gain` reads the value before writing, once per session,
-and restores it on stop; that is what makes this a per-function level rather
-than a change to the station. A digital gain on the captured samples was the
-alternative and does nothing useful: the ADC has already decided how much of
-its range the audio used, and multiplying a quiet recording makes a loud
-recording of the same noise.
+`WSPR_RX_GAIN` sets the capture mixer, `Mic`'s cvolume, which the digimodes
+also use through `DIGI_RX_GAIN`. **The two stay independent because each is
+written on entering its area**, not because WSPR owns the codec: fldigi is
+stopped before anything is captured (§2), but the deciding mechanism is the
+per-area restore. A digital gain on the captured samples was the alternative
+and does nothing useful: the ADC has already decided how much of its range
+the audio used, and multiplying a quiet recording makes a loud recording of
+the same noise.
 
-Percent rather than raw steps, because this codec's range is 0–16 and
-another's is not, and `amixer` speaks percent on all of them.
+Percent rather than raw steps, because this codec's ranges are 0–37
+playback and 0–35 capture while another's are not, and `amixer` speaks
+percent on all of them. **Stepping is relative, though** --
+`wsprgain.Gain.step` asks `amixer` for a 1-step move rather than computing a
+percentage, because a percentage target rounds back to the value already set
+and made `+`/`-` toggle between 41% and 49% with nothing reachable between.
 
 **What makes the receive level judgeable** is the figure beside it: every
-capture is measured and its dBFS shown, marked when it falls outside roughly
--32 to -18. That is the WSJT-X analog the operator asked for, and without it
-a gain control is a knob with no meter.
+capture is measured and its dBFS shown, marked when it falls outside
+**-40 to -30** (`render.METER_GOOD_LO/HI`). That is the WSJT-X analog the
+operator asked for, and without it a gain control is a knob with no meter.
+Settled 2026-11-27 at 97%, reading -31 dBFS. **A -30 floor has been wrong
+twice** -- an earlier -32 flagged a slot that decoded 43 receivers as "low",
+and a -12 ceiling called a 28 dB spread "good". Do not reintroduce either.
 
 ## 6a2. An automatic calibration was built and removed (2026-11-27)
 
@@ -622,9 +649,22 @@ a cable that comes loose shows up during ordinary operating. And it adds no
 state to a screen that already has four toggles, a band, a schedule and a
 timer on it.
 
-Pairing it with the Decode toggle gives the calibration workflow without a
-calibration screen: WSPR on, Decode off, watch the level, set the gain, turn
-Decode on.
+**A dedicated calibration screen exists as well, and it is the one to use.**
+The per-slot figure is still the right thing to show during ordinary
+operating -- a gain that drifts shows up without anybody going looking -- but
+it is not how a level gets set. `m` from the WSPR audio menu opens a receive
+screen with a 1 Hz probe and the marked -40 to -30 band.
+
+**It runs with WSPR OFF, which is the opposite of what it first required.**
+A session is a competitor for the codec, not an enabler: its capture window
+holds the card for 114 s of every 120, so a probe inside a session was
+refused about 95% of the time and read "not listening" with no audio at all.
+The screen now takes the card itself through `_wspr_take_audio` and hands it
+back on exit, and all four calibration screens refuse while a session runs.
+
+The old workflow -- WSPR on, Decode off, watch the level, set the gain, turn
+Decode on -- is superseded and should not be recommended: it reads a level
+only once every two minutes and competes with the thing it is measuring.
 
 ## 7. The interlock, and the time-out timer
 

@@ -135,6 +135,20 @@ by the radio's mic gain. If the ALC meter moves at all, you are overdriving:
 the transmitted signal grows sidebands, splatters across other contacts, and
 your IMD reading goes bad. Turn audio drive **down** until ALC is at rest.
 
+> **The deck has a screen for this.** `F1` → `5` (Audio levels) → `c`
+> raises a carrier and steps the drive with `+` and `-`; `Enter` keys and
+> unkeys it. `m` on the same menu is the receive meter, targeting −40 to
+> −30 dBFS. The drive this sets is `DIGI_TX_DRIVE`, the ALSA playback mixer,
+> and it is **independent of WSPR's level** even though both use the same
+> control. Measured on this station: **32%**, which is −25.00 dB, ALC out.
+> Both screens are refused while a WSPR session is running, because the
+> session owns the codec. Full chain in
+> [`audio_gain_staging.md`](audio_gain_staging.md).
+>
+> Note the deck shows what the radio's power control is **set** to and no
+> measured wattage: this radio's power meter is logarithmic, so the number
+> CAT reports for the needle is not watts. Read the radio's own two needles.
+
 **Find the point by measuring, one step at a time.** On the FTX-1 the control
 is `USB MOD GAIN`, 0–100, default 50. Key up into a dummy load or a matched
 antenna and take it down a single count at a time until the ALC stops moving,
@@ -780,7 +794,7 @@ bond cannot be replaced, only removed and made again.
 The four tuning keys are not on the hint line at the bottom of the screen —
 there was not room, and they are listed in **Tune Settings** (`F1` → `2`)
 instead. `Ctrl-G` is not on it either, for the same reason, and is named on
-the menu as item 5.
+the menu as item 6.
 
 ### `Ctrl-G` — logging the station without retyping the call
 

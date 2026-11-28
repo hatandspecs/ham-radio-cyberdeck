@@ -195,7 +195,13 @@ SCHEMA = {
     # The default is deliberately low: on the FTX-1 the radio clamped above
     # about half scale and PSK31 came out distorted at the shipped level, so
     # a first run that is quiet and clean beats one that splatters.
-    "DIGI_TX_DRIVE":   (30, int, "digimode transmit drive, percent of the "
+    #
+    # **32% is the measured operating point** (operator, 2026-11-28, on the
+    # digimode transmit calibration screen): -25 dB on the mixer, the ALC
+    # does not engage, and the radio makes the power its control is set to.
+    # Found the same way as WSPR_TX_LEVEL's 9% -- raise to the ALC knee,
+    # back off one step, confirm on the power meter.
+    "DIGI_TX_DRIVE":   (32, int, "digimode transmit drive, percent of the "
                                  "playback mixer; lower it if the ALC "
                                  "engages"),
     # WSPR's own playback-mixer level, the counterpart to DIGI_TX_DRIVE.
@@ -220,8 +226,24 @@ SCHEMA = {
     # stops, so its value is a per-session loan; this one is the station's
     # level the rest of the time, and the two differ mid-session. There is
     # nothing separate to calibrate: one codec, one capture gain.
-    "DIGI_RX_GAIN":    (100, int, "digimode capture gain, percent; the "
-                                  "station's level outside a WSPR session"),
+    #
+    # **74% is the measured operating point** (operator, 2026-11-28, on the
+    # digimode receive calibration screen): -31 dBFS on the meter, inside
+    # the -40 to -30 target band. Independent of `WSPR_RX_GAIN` despite
+    # sharing `Mic`'s cvolume, for the reason given under DIGI_TX_CONTROL.
+    #
+    # 74 is also the number that exposed the missing per-area restore: the
+    # WSPR audio menu once read 74% with WSPR off because that was what the
+    # digimodes had left on the control. It now means only "the digimode
+    # value", and arriving at either area asserts that area's own.
+    #
+    # **The state file holds 75, not 74, and that is not drift.** `Mic`'s
+    # cvolume has 36 raw steps, so 74% and 75% both set raw 26; the
+    # calibration screen stores what `amixer` reads back rather than what
+    # it asked for, and amixer calls raw 26 75%. Same physical setting.
+    # Expect a fresh deck to boot at 74 and read 75 after the first step.
+    "DIGI_RX_GAIN":    (74, int, "digimode capture gain, percent; the "
+                                 "station's level outside a WSPR session"),
     # **`Speaker`, measured on this codec 2026-11-27.** `PCM` is the common
     # name elsewhere and does not exist here -- the deck answered "no
     # playback control named 'PCM'". The codec has exactly three controls:
@@ -236,13 +258,17 @@ SCHEMA = {
     # and leave the drive untouched. Capture is `Mic`'s cvolume, which is
     # what `WSPR_RX_CONTROL` addresses.
     #
-    # **This control is shared with WSPR's transmit audio.** WSPR scales
-    # the samples it renders rather than touching this mixer, precisely so
-    # it does not disturb what fldigi plays through -- but both streams
-    # still pass through `Speaker` on the way out. So changing the digimode
-    # drive moves WSPR's absolute output as well, even though
-    # `WSPR_TX_LEVEL` is untouched. Recheck the WSPR transmit level after
-    # changing this one.
+    # **One mixer, two areas, and they do not disturb each other.** Both
+    # `DIGI_TX_DRIVE` and `WSPR_TX_DRIVE` address this same `Speaker`
+    # control, because there is one codec. They stay independent because
+    # `Deck._apply_area_levels` writes the arriving area's own value every
+    # time the operator enters that area, so whatever the other area left
+    # on the control is overwritten before anything plays.
+    #
+    # **An earlier comment here said to recheck the WSPR transmit level
+    # after changing this one. That is wrong and was removed**, along with
+    # the matching hint on the digimode transmit screen: it described the
+    # behavior from before the per-area restore existed.
     "DIGI_TX_CONTROL": ("Speaker", str, "ALSA playback control for the "
                                         "digimode transmit drive; shared "
                                         "with WSPR's output"),
@@ -398,8 +424,12 @@ SCHEMA = {
                                         "last received line: log | prefill | "
                                         "prefill_stay"),
     # Which of the three map views the maps open on. Cycled with `v`.
-    "MAP_VIEW":        ("global", str, "map view: focus (the USA) | global | "
-                                       "wide (with the Antarctic bases)"),
+    # **`wide` was dropped 2026-10-23**, "too nearly the same picture to be
+    # worth a press" (`wsprmap.VIEWS`). The description offered it for a
+    # month after the asset and the code stopped having it, which is a
+    # setting the deck tells the operator to use and then ignores:
+    # `next_view` falls back to the default on a name it does not know.
+    "MAP_VIEW":        ("global", str, "map view: focus (the USA) | global"),
     "PAIR_ON_NO_KEYBOARD": ("yes", str, "yes | no — open the pairing screen at "
                                         "startup when no keyboard exists to "
                                         "open it with"),

@@ -390,6 +390,7 @@ class Deck:
         self._rx_gain_at = 0.0
         # The digimode calibration screen: "tx", "rx", or "" when closed.
         self.digi_cal = ""
+        self.digi_cal_dbfs = None
         self.digi_cal_from = ""
         self.digi_cal_message = ""
         self._set_watts_cache = None
@@ -516,6 +517,10 @@ class Deck:
         # So the automatic inhibit says why once rather than on every poll.
         self._rig_mode_warned = False
         self._startup_tries = 0
+        # Whether fldigi was answering at the previous poll, so a restart
+        # underneath a running deck can be told from a steady connection.
+        # See _watch_fldigi_restart.
+        self._fldigi_was_connected = False
         # fldigi's transmit state as of the last poll, for the status line and
         # for the stuck-transmit check. Read once per poll rather than again
         # at draw time, so both agree.
@@ -773,6 +778,8 @@ class Deck:
         self._scroll_by_touch()
         self._poll_pair()
         self._poll_wifi()
+        # Before both: it re-arms the one and gates the other.
+        self._watch_fldigi_restart()
         self._finish_startup()
         self._persist_settled()
         self._watch_drain(sending)
@@ -1072,6 +1079,59 @@ class Deck:
         if self._startup_done or not self.fldigi.connected:
             return
         self._apply_radio_startup()
+
+    def _watch_fldigi_restart(self):
+        """Re-assert the operator's mode when fldigi comes back.
+
+        **This is what made "it always starts up in CW" permanent.** fldigi
+        is its own service (`cyberdeck-fldigi.service`) and restarts without
+        the terminal: a crash, a `systemctl restart`, or a slow start after a
+        power cycle. It comes back in whatever mode fldigi itself saved --
+        CW at 704 Hz on a stock configuration -- and `_startup_done` latches
+        True once and never clears, so the deck never restored anything. Ten
+        seconds later `_persist_settled` saw the mode had changed, took CW
+        for a deliberate choice, and WROTE IT TO THE STATE FILE over the
+        mode the operator was using. Every boot afterwards restored CW
+        faithfully, which is why the fault survived restarts and looked like
+        a startup bug rather than a save bug.
+
+        Reproduced on the deck 2026-11-28: `systemctl restart
+        cyberdeck-fldigi` with the terminal untouched left fldigi in CW at
+        704 Hz, and the state file was rewritten from BPSK31/599 to CW/704
+        within the minute.
+
+        **A mode change the deck did not ask for means fldigi restarted.**
+        fldigi runs headless under Xvfb here, so there is no other way for
+        it to change: nobody can reach its own interface. So the right
+        response is to restore, never to adopt.
+
+        Re-arming `_startup_done` rather than setting the mode here is
+        deliberate -- it reuses `_apply_radio_startup`, which already
+        retries five times against a busy fldigi and says so when it loses.
+        It also gates `_persist_settled`, so nothing is written to the card
+        while the restore is still pending.
+
+        What is restored is `_saved_mode`, what the operator was last using,
+        not `_boot_mode`, which is what the file said at boot and may be
+        older.
+
+        Residual risk worth knowing: this needs the deck to see one failed
+        call while fldigi is down. A restart quick enough to fall between
+        two polls would not be noticed. fldigi takes seconds to open its
+        XML-RPC port, and the poll is far faster than that, so the window is
+        theoretical rather than observed.
+        """
+        was, now = self._fldigi_was_connected, self.fldigi.connected
+        self._fldigi_was_connected = now
+        if not (now and not was and self._startup_done):
+            return
+        self._boot_mode = self._saved_mode or self._boot_mode
+        self._boot_carrier = self._saved_carrier or self._boot_carrier
+        self._startup_done = False
+        self._startup_tries = 0
+        if self._boot_mode:
+            self.session.note(f"fldigi restarted — restoring "
+                              f"{self._boot_mode}")
 
     def _operator_chose(self):
         """Cancel a startup that has not happened yet.
@@ -5206,8 +5266,37 @@ class Deck:
         return ""
 
     def _open_digi_cal(self, kind):
-        """Enter the digimode calibration screen. `kind` is "tx" or "rx"."""
+        """Enter the digimode calibration screen. `kind` is "tx" or "rx".
+
+        **The two sides need opposite things from fldigi, and that is the
+        whole shape of this.**
+
+        *Transmit* needs fldigi RUNNING, because fldigi's own tune is what
+        makes the carrier -- the deck has no other way to put a steady
+        signal on the air in a digimode. So this side leaves it alone.
+        There is no contention either: fldigi is playing, not the deck.
+
+        *Receive* needs fldigi STOPPED, because a meter needs a recording
+        and the codec gives its capture stream to one client. So this side
+        takes the card exactly as the WSPR screens do, and gives it back on
+        the way out. The gain is a hardware control, so what is measured
+        with fldigi down is what fldigi will get when it comes back.
+
+        **The AGC is NOT silenced here**, which is the opposite of the WSPR
+        screen and correct for the same reason: measure in the
+        configuration the area actually runs in. WSPR silences the codec's
+        AGC for the length of a session, so its calibration must too. The
+        digimodes run with it in whatever state the station leaves it, so
+        touching it here would set a level against a configuration the
+        digimodes never see.
+        """
+        if self.wspr_running:
+            self._close_menu()
+            self._screen_note("stop WSPR first — it owns the codec. "
+                              "F1, then w")
+            return
         self.digi_cal = kind
+        self.digi_cal_dbfs = None
         self.digi_cal_message = ""
         # Remembered BEFORE the menu closes, so Esc goes back to the audio
         # menu rather than out to the screen underneath.
@@ -5217,14 +5306,47 @@ class Deck:
         if kind == "tx":
             self._screen_note("+ and - set the drive   "
                               "Enter starts and stops the carrier")
-        else:
-            self._screen_note("+ and - set the capture gain — fldigi holds "
-                              "the stream, so there is no meter here")
+            return
+        # Receive: take the card off fldigi so a probe can run, and build
+        # the receiver that owns `arecord`. It is WSPR's object because it
+        # is the deck's only capture helper and nothing in it is
+        # WSPR-specific -- `start_probe` spawns a one-second recording.
+        self._wspr_build()
+        self._wspr_take_audio()
+        self._screen_note("+ and - set the capture gain   "
+                          "the meter needs a moment while fldigi stops")
+
+    def _digi_cal_poll(self):
+        """Keep the receive meter moving. Called from the draw loop.
+
+        The same shape as `_wspr_cal_poll`: a probe is one second of
+        `arecord`, polled rather than waited on, and started again as soon
+        as the last one is read. With fldigi stopped nothing competes, so
+        the figure refreshes about once a second.
+        """
+        if self.digi_cal != "rx" or self.wspr_rx is None:
+            return
+        import wsprgain
+        path = self.wspr_rx.probe_done()
+        if path:
+            level = wsprgain.level_of(path)
+            self.digi_cal_dbfs = level[2] if level else None
+        if not self.wspr_rx.probing and not self.wspr_rx.busy_capturing:
+            self.wspr_rx.start_probe()
 
     def _close_digi_cal(self):
-        """Leave the screen, putting the transmitter down on the way out."""
+        """Leave the screen, putting back everything it took."""
+        was = self.digi_cal
         self.digi_cal = ""
         self._digi_carrier_at = 0.0
+        if was == "rx":
+            # Stop the probe BEFORE fldigi is started again:
+            # `_wspr_give_audio` warns when something still holds the card,
+            # because an fldigi started on top of a dying `arecord` comes
+            # up answering XML-RPC and deaf.
+            if self.wspr_rx is not None:
+                self.wspr_rx.stop_probe()
+            self._wspr_give_audio()
         # **Unconditionally**, not only when this screen keyed it. The
         # carrier is the one thing here that can outlive the screen, and
         # `stop_transmit` reads the state back rather than assuming.
@@ -5392,6 +5514,7 @@ class Deck:
 
     def _draw_digi_cal(self, h, w):
         """The digimode calibration screen."""
+        self._digi_cal_poll()
         tx = self.digi_cal == "tx"
         keyed = False
         if tx:
@@ -5416,10 +5539,12 @@ class Deck:
             "ceiling": self.cfg.get("TX_POWER_MAX", 0),
             "power_fallback": False,
             "keyed": keyed,
-            "listening": False,
-            # No dBFS: fldigi holds the capture stream, so nothing here can
-            # record. The screen says so rather than drawing a dead meter.
-            "dbfs": None,
+            # **There IS a meter now.** The receive side stops fldigi and
+            # runs its own one-second probe, so this screen shows the same
+            # figure and the same target band as WSPR's.
+            "listening": bool(not tx and self.wspr_rx is not None
+                              and self.wspr_rx.probing),
+            "dbfs": None if tx else self.digi_cal_dbfs,
         }
         footer = ("  + - drive   Enter carrier on/off   ^C stop   Esc back"
                   if tx else "  + - gain   Esc back")

@@ -289,4 +289,96 @@ if __name__ == "__main__":
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
-    sys.exit(report())
+
+# ---------------------------------------------------------------------------
+# fldigi restarting underneath a running deck.
+#
+# **The fault that made "it always starts up in CW" permanent.** fldigi is its
+# own service and restarts without the terminal. It comes back in the mode
+# fldigi itself saved -- CW at 704 Hz stock -- and because `_startup_done`
+# latches True once, nothing restored the operator's mode. Ten seconds later
+# `_persist_settled` took CW for a deliberate choice and wrote it to the card,
+# so every later boot restored CW from the file. Reproduced on the deck
+# 2026-11-28: a `systemctl restart cyberdeck-fldigi` rewrote the state file
+# from BPSK31/599 to CW/704 with nobody touching the terminal.
+import cyberdeck as _cd
+
+
+class _Fl:
+    def __init__(self, connected):
+        self.connected = connected
+
+
+class _Sess:
+    def __init__(self):
+        self.notes = []
+
+    def note(self, text):
+        self.notes.append(text)
+
+
+def _deck(connected, was, done, saved=("BPSK31", 599), boot=("RTTY", 1000)):
+    d = _cd.Deck.__new__(_cd.Deck)
+    d.fldigi = _Fl(connected)
+    d.session = _Sess()
+    d._fldigi_was_connected = was
+    d._startup_done = done
+    d._startup_tries = 3
+    d._saved_mode, d._saved_carrier = saved
+    d._boot_mode, d._boot_carrier = boot
+    return d
+
+
+# The reconnect: fldigi was gone, now answers, startup had long finished.
+d = _deck(connected=True, was=False, done=True)
+d._watch_fldigi_restart()
+check("a reconnect re-arms the startup", d._startup_done is False,
+      repr(d._startup_done))
+equals("and resets the retry count", d._startup_tries, 0)
+equals("and restores what the OPERATOR had, not the file", d._boot_mode,
+       "BPSK31")
+equals("carrier too", d._boot_carrier, 599)
+check("and says so", any("restarting" in n or "restoring" in n
+                         for n in d.session.notes), str(d.session.notes))
+
+# A steady connection must not re-arm anything: that would restore over a
+# mode the operator chose a moment ago, on every poll.
+d = _deck(connected=True, was=True, done=True)
+d._watch_fldigi_restart()
+check("a steady connection changes nothing", d._startup_done is True,
+      repr(d._startup_done))
+equals("and leaves boot mode alone", d._boot_mode, "RTTY")
+
+# The deck's own cold boot also goes False -> True, and must NOT be treated
+# as a restart: `_apply_radio_startup` has not run yet, so there is nothing
+# to re-arm and `_saved_mode` is not a reading of anything.
+d = _deck(connected=True, was=False, done=False)
+d._watch_fldigi_restart()
+check("a cold boot is not a restart", d._boot_mode == "RTTY",
+      d._boot_mode)
+equals("no note on a cold boot", len(d.session.notes), 0)
+
+# fldigi going away is recorded but acts on nothing.
+d = _deck(connected=False, was=True, done=True)
+d._watch_fldigi_restart()
+check("losing fldigi only records it",
+      d._fldigi_was_connected is False and d._startup_done is True,
+      f"{d._fldigi_was_connected} {d._startup_done}")
+
+# With nothing saved yet, fall back to the file rather than blanking the mode.
+d = _deck(connected=True, was=False, done=True, saved=(None, None))
+d._watch_fldigi_restart()
+equals("falls back to the boot mode when nothing is saved", d._boot_mode,
+       "RTTY")
+equals("and the boot carrier", d._boot_carrier, 1000)
+
+# It must run BEFORE the persist it gates, or CW is on the card already.
+with open(os.path.join(_HERE, "..", "src", "cyberdeck.py"),
+          encoding="utf-8") as _fh:
+    _src = _fh.read()
+check("the watcher is polled before _persist_settled",
+      _src.index("self._watch_fldigi_restart()")
+      < _src.index("self._persist_settled()"),
+      "order in the poll")
+
+sys.exit(report())

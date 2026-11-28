@@ -872,20 +872,27 @@ def digi_audio_menu(state=None):
 
     **Opening the capture STREAM needs the card exclusively; moving a mixer
     CONTROL does not.** So the gain can be SET here and takes effect on
-    fldigi's next buffer, but it cannot be MEASURED here, because measuring
-    means recording and fldigi has the stream. Those are different limits
-    and the receive screen states them separately.
+    fldigi's next buffer, and it CAN be measured here too -- the receive
+    screen stops fldigi for as long as it is open, so a probe can run.
 
-    **There is nothing separate to calibrate for receive.** It is the same
-    ALSA control `WSPR_RX_GAIN` sets -- one codec, one capture gain -- so
-    the number to aim for is the one the WSPR receive screen shows, where
-    there is a meter.
+    **The level is still the same ALSA control `WSPR_RX_GAIN` sets**: one
+    codec, one capture gain. The two areas keep separate stored values and
+    each asserts its own on arrival, which is what makes them independent
+    over a shared control.
 
     **The drive is the playback mixer**, where WSPR's transmit level is a
     scale on the file it renders: fldigi plays through the codec like any
     other program, so a mixer level is the only place to set it. It IS
     measurable, against the radio's power meter, which is why its screen
-    has a figure and the receive one does not.
+    carries the radio's power setting and the receive one does not.
+
+    **The two sides also need opposite things from fldigi.** Transmit needs
+    it RUNNING, because fldigi's own tune is what makes the carrier.
+    Receive needs it STOPPED, because a meter needs a recording and the
+    codec gives its capture stream to one client -- so that screen takes
+    the card and gives it back on the way out, as the WSPR screens do.
+    Both areas therefore have a real dBFS meter and the same target band,
+    which is why their entries read identically.
     """
     st = dict(state or {})
     # No measured figure here. The radio's power meter is logarithmic and
@@ -908,11 +915,25 @@ def digi_audio_menu(state=None):
                   "   WSPR has the capture gain: stop it to set RX"),
             (" ", ""),
             ("c", "Calibrate transmit        a carrier, + and - to set"),
-            ("m", "Calibrate receive         + and - to set, no meter"),
+            ("m", "Calibrate receive         a meter, + and - to set"),
         ],
         "footer": "Esc back   ↑↓ move   "
                   "the levels are set in those screens",
     }
+
+
+def _tx_default():
+    """`WSPR_TX_LEVEL`'s schema default, imported late.
+
+    Function-local like `digi_menu`'s `import decall`: `menus` is imported by
+    `cyberdeck` alongside `config`, and keeping the dependency inside the call
+    means importing `menus` on its own stays free.
+    """
+    try:
+        import config
+        return int(config.SCHEMA["WSPR_TX_LEVEL"][0])
+    except Exception:
+        return 9
 
 
 def wspr_audio_menu(state=None):
@@ -973,7 +994,13 @@ def wspr_audio_menu(state=None):
             # reported from the deck as "no rea..." cut off. The reading is
             # the most useful thing on the row, so it is the last thing
             # that may be lost.
-            (" ", f"   TX level {st.get('tx_level', 25)}%"
+            # **The fallback comes from the schema, not a literal.** It
+            # read 25 -- the default from 2026-11-27 -- for a day after the
+            # measured value became 9, so a menu drawn before the state
+            # arrived showed a level the deck was not using. Hardcoding a
+            # default beside the one in `config.SCHEMA` is the same fault
+            # `tests/test_wspr_panel.py` hit from the other side.
+            (" ", f"   TX level {st.get('tx_level', _tx_default())}%"
                   f"   {gain}   {heard}"),
             (" ", ""),
             # **The requirement, stated before a key is pressed**, and it

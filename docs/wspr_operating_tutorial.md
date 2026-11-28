@@ -206,14 +206,19 @@ decode do not wait for each other.
 
 ## 6. The two audio levels, and why they are set differently
 
-`F1`, then `a`. Both are refused while WSPR is off, with the reason given:
-they open the sound card, and fldigi holds it until WSPR takes it.
+`F1`, then `a`. **Both are refused while WSPR is RUNNING**, with the reason
+given: `stop WSPR first — its capture window holds the card`. That is the
+opposite of what this tutorial said before 2026-11-28, and the reason is the
+codec. A session's capture window holds the card for 114 s of every 120, so a
+probe inside one was refused about 95% of the time and read "not listening"
+with no audio at all. The screens take the card themselves and hand it back
+on exit.
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
 │ WSPR AUDIO                                                       │
 │                                                                  │
-│        TX audio 35%     RX gain 100%     -37 dBFS                │
+│        TX audio 9%   RX gain 97%   level -31 dBFS                │
 │                                                                  │
 │▸ c  Calibrate transmit        a tone, + and - to set             │
 │  m  Calibrate receive         a meter, + and - to set            │
@@ -222,39 +227,63 @@ they open the sound card, and fldigi holds it until WSPR takes it.
 
 These are two different kinds of thing and that is why there are two screens.
 
-**Transmit is WSPR's own amplitude.** It scales the audio WSPR generates
-before it reaches the card, and it affects nothing else on the deck. Set it
-too high and the radio's ALC compresses a signal whose whole value is being
-a clean tone. `c` plays a 40-second tone; `+` and `-` step the level while it
-plays; the instrument is **the radio's own power meter**, not anything on the
-screen. Set the radio's drive so its meter reads the wattage the deck claims.
+**Transmit is WSPR's own amplitude, and it is the FINE stage of two.**
+`WSPR_TX_LEVEL` scales the audio WSPR generates before it reaches the card,
+in 1% steps of about 0.9 dB. Underneath it `WSPR_TX_DRIVE` sets the ALSA
+playback mixer and carries the coarse attenuation, 1 dB per step over 37
+steps, normally left at 50%. **A transmit level means nothing without the
+mixer setting it sits on** -- the same 9% over a mixer pinned at 100% is
+about 20 dB hotter and sits deep in the ALC. The full chain is
+[`audio_gain_staging.md`](audio_gain_staging.md).
+
+`Enter` keys the tone and `Enter` again unkeys it; `+` and `-` step the level
+by 1 while it plays. The instrument is **the radio's own two needles**, ALC
+and power. The deck shows what the power control is SET to, from the radio's
+`PC` command in real watts, and **no measured wattage at all** -- this
+radio's power meter is logarithmic, so the deflection CAT reports is not a
+wattage and the deck does not pretend otherwise.
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
 │ WSPR CALIBRATE — TRANSMIT                                   20 m │
 │──────────────────────────────────────────────────────────────────│
-│   TX audio level   35%                                           │
-│ max 100 W  5 W   37 dBm  snapped                                 │
-│   transmitting — watch the radio's power meter                   │
-│  + - level  Enter send a tone  ^B inhibit  ^C stop  Esc back     │
+│   TX level   9%     -20.9 dB                                     │
+│                                                                  │
+│   set   5.0 W                                                    │
+│   37 dBm  snapped                                                │
+│   Raise the level until the radio's ALC just engages,            │
+│   then back off one step. Confirm the radio's power              │
+│   meter reads the power its control is set to.                   │
+│  + - level  Enter tone on/off  ^B inhibit  ^C stop  Esc back     │
 └──────────────────────────────────────────────────────────────────┘
 ```
 
-**Receive is the shared capture mixer** — the same control fldigi uses. It is
-safe to set only because WSPR owns the codec while it runs, and it is put back
-when the session ends. `m` shows a live meter.
+Measured on this station: **9% is clean, 11% engages the ALC.** 10% is also
+clean; the operator preferred 9%.
+
+**Receive is the capture mixer**, `Mic`'s cvolume — the same control the
+digimodes use through `DIGI_RX_GAIN`. **The two stay independent** because
+each area writes its own value on arrival, not because WSPR owns the codec:
+setting one does not disturb the other and there is nothing to recheck.
+`m` shows a live meter.
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
 │ WSPR CALIBRATE — RECEIVE                                    20 m │
 │──────────────────────────────────────────────────────────────────│
-│   RX capture gain   100%                                         │
-│ [############::::::::::::......]  -37.0 dBFS  good               │
-│   Aim for the marked stretch of the meter.                       │
+│   RX capture gain   97%     -0.3 dB                              │
+│                                                                  │
+│ [############::::::::::::......]  -31.0 dBFS  good               │
+│   listening                                                      │
+│   Target -40 to -30 dBFS, the marked stretch above.              │
 │   Too loud decodes worse than too quiet.                         │
 │  + - level   ^B inhibit   Esc back                               │
 └──────────────────────────────────────────────────────────────────┘
 ```
+
+The level and the gain both survive a power cycle: they are written to
+`~/.local/state/cyberdeck.json` the moment they change, not to
+`cyberdeck.conf`, which nothing writes.
 
 Aim for the marked stretch. **Too loud decodes worse than too quiet**: WSPR
 lives below the noise floor and the decoder wants headroom, so a capture that

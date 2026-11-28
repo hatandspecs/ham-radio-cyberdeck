@@ -2164,11 +2164,12 @@ def wspr_cal_screen(width, height, state=None, message="", footer="",
         hints = ["   Raise the level until the radio's ALC just engages,",
                  "   then back off one step. Confirm the radio's power",
                  "   meter reads the power its control is set to."]
-        if not wspr:
-            # The one line that is NOT shared, because the coupling is
-            # real: this screen moves the playback mixer, which WSPR's
-            # rendered audio also plays through.
-            hints.append("   Shared with WSPR's output: recheck it after.")
+        # **No "shared with WSPR" warning here.** Both areas drive the same
+        # `Speaker` mixer, but each asserts its own `*_TX_DRIVE` on arrival
+        # in `Deck._apply_area_levels`, so setting one does not disturb the
+        # other and there is nothing to recheck. The warning predated that
+        # and contradicted the decoupling it was asked to describe, as well
+        # as being the one line that differed between the two TX screens.
         for hint in hints:
             out.append([(hint[:width].ljust(width), "dim")])
     else:
@@ -2186,17 +2187,21 @@ def wspr_cal_screen(width, height, state=None, message="", footer="",
             # not coming and reads as the deck failing to hear the radio.
             out.append([("   no meter here".ljust(width), "dim")])
             out.append([(" " * width, "")])
-            out.append([("   same control as WSPR's capture gain"
+            out.append([("   this area's own gain, set on arrival"
                          .ljust(width), "dim")])
         out.append([(" " * width, "")])
         # The band as a NUMBER as well as a marked stretch: a bar says
         # "not there yet" without saying what "there" is.
+        # **The same guidance wherever there is a meter.** The digimode
+        # receive screen stops fldigi and runs its own probe now, so it has
+        # the same figure and the same target as WSPR's; it only falls back
+        # to the shared-control note when no reading is available.
         hints = ((f"   Target {METER_GOOD_LO:.0f} to {METER_GOOD_HI:.0f}"
                   " dBFS, the marked stretch above.",
                   "   Too loud decodes worse than too quiet.")
-                 if wspr else
-                 ("   One control, shared with WSPR, so a percentage",
-                  "   reads the same here as it does on its meter."))
+                 if (wspr or st.get("dbfs") is not None) else
+                 ("   The meter needs a moment while fldigi lets go",
+                  "   of the card."))
         for hint in hints:
             out.append([(hint[:width].ljust(width), "dim")])
 

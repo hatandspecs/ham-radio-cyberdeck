@@ -17,7 +17,7 @@ ordinary laptop — start fldigi, run `./src/cyberdeck.py`, nothing else needed.
 | `docs/` | Runbook and operating tutorial |
 | `docs/screens/` | Rendered screenshots of every screen |
 | `docs/logging_tutorial.md` | Operating the contact log, with screenshots (its images predate the entry form and are stale) |
-| `docs/audio_gain_staging.md` | **Every audio gain stage, transmit and receive, and which the deck owns.** Read before changing any level. Carries the radio's `USB MOD GAIN` 50 / `USB OUT LEVEL` 100, why the coarse attenuation lives in the ALSA mixer and not in the software scale, and why the deck does not report watts |
+| `docs/audio_gain_staging.md` | **Every audio gain stage, transmit and receive, and which the deck owns.** Read before changing any level. Mermaid diagrams of both chains, the WSPR and digimode operating points measured 2026-11-28, the radio's `USB MOD GAIN` 50 / `USB OUT LEVEL` 100, why the coarse attenuation lives in the ALSA mixer and not in the software scale, why the two areas hold separate values, how the levels persist, and why the deck does not report watts |
 | `docs/wspr_operating_tutorial.md` | **Operating WSPR**, and pulling the spot log off the deck (§11). Screens are the generated ones, so they stay true |
 | `docs/logging_tutorial.md` §6 | Pulling contacts off the deck and importing to QRZ by hand |
 | `docs/qso_log_design.md` | The logger's design and every decision in it — §7f one log and sessions, §7g the schema decides the columns, §7h danger zone, §7i what follows an activity |
@@ -795,7 +795,7 @@ without the power switch. `Ctrl-T` refuses outright when
   transmitting will put signal on the air must ask `modem_loaded()` /
   `modem_is_null()`.
 
-`tests/test_stuck_tx.py` (71 checks) drives all of this against a stub that
+`tests/test_stuck_tx.py` (70 checks) drives all of this against a stub that
 models `trx_state` and the loaded modem, including a radio that acknowledges
 every stop and holds the carrier anyway.
 
@@ -851,7 +851,7 @@ session. Receiving the wrong frequency, convincingly.
 band is what makes setting the mode write the right register. It also fills
 in `wspr_band` when the picker's explicit "none" left it empty, and it
 reports a radio that would not move and a missing rigctld rather than passing
-over either. `tests/test_wspr_preflight_dial.py`, 24 checks, pins the order
+over either. `tests/test_wspr_preflight_dial.py`, 21 checks, pins the order
 by reading `_wspr_start`'s source so a later tidy-up cannot swap them.
 
 **The picker's tune is deliberately conditional** -- it fires when the
@@ -949,8 +949,8 @@ from the spec.
 |---|---|---|---|
 | 1 | Ring order editor | `RINGED` screen, deck & rig `F1` item 4 | `test_ring_editor.py` 57 |
 | 2 | Band allocation tables | `ALLOC`, a fifth ring area; `src/bandplan.py` | `test_bandplan.py` 54, `test_bandscreens.py` 70 |
-| 3 | FTX-1 auto tuner | `TUNER` screen, deck & rig `F1` item 3; `src/tuner.py` | `test_tuner.py` 97 |
-| 4 | `^G` logs the station heard | `src/decall.py`, digimodes `F1` item 5 | `test_decall.py` 50, `test_logfromchat.py` 61 |
+| 3 | FTX-1 auto tuner | `TUNER` screen, deck & rig `F1` item 3; `src/tuner.py` | `test_tuner.py` 106 |
+| 4 | `^G` logs the station heard | `src/decall.py`, digimodes `F1` item 6 | `test_decall.py` 50, `test_logfromchat.py` 58 |
 | 5 | WSPR map | `WSPRMAP`, `m` on the WSPR screen; `src/wsprmap.py`, `src/fbdraw.py` | `test_wsprmap.py` 90, `test_fbdraw.py` 37, `test_mapscreen.py` 40 |
 | 6 | Logger map | `LOGMAP`, `F5` on the log screen | shares the above |
 | 7 | Export to a phone | `EXPORT` screen, deck & rig `F1` item 5; `src/export.py` | `test_export.py` 135 |
@@ -1195,9 +1195,14 @@ family, `render.wspr_cal_screen` with an `area`, and
 
 What survives from it, and is worth keeping:
 
-- **`25%` transmit and `100%` capture are the measured defaults** for this
-  deck and an FTX-1, 2026-11-27. 25% keeps the ALC out; 100% puts receive at
-  about -33 dBFS. They were 50 and 70, which suited nothing.
+- **The transmit default has moved twice, because the gain SPLIT moved
+  under it.** 50% originally, which suited nothing; `25%` measured
+  2026-11-27; then `10%` and finally **`9%`** once `WSPR_TX_DRIVE` took the
+  coarse attenuation at 50% instead of being pinned open. **A transmit level
+  is only meaningful against the mixer setting it sits on** -- quoting one
+  without the other is how 25% came to look wrong later. Current values are
+  in `docs/audio_gain_staging.md` and in the schema; the capture default was
+  `100%` at -33 dBFS and the operator settled at 97%, -31 dBFS.
 - **The acceptable receive band is -40 to -30 dBFS**, in
   `render.METER_GOOD_LO/HI`. The floor is measured: on 2026-10-17 at 100%
   gain with 40 m open this codec read -37 to -35 and decoded, 43 receivers
@@ -1208,8 +1213,10 @@ What survives from it, and is worth keeping:
   **A -30 floor has now been wrong twice.** Do not reintroduce it.
 - **ALC is not an instrument on this radio.** hamlib's `ALC` read 1.00 at
   every drive level in one sweep and 0.28, 0.28, 0.00 in another five
-  minutes later. `Rigctld.meter_watts` reads `RFPOWER_METER_WATTS`, which is
-  orderly and repeatable, and is what the digimode transmit screen shows.
+  minutes later. Read the ALC needle on the radio. **`RFPOWER_METER_WATTS`
+  is not the answer either** -- it is the needle's position times 100, a
+  linear reading of a logarithmic meter -- and the wrapper that exposed it
+  was removed. See the power-meter bullet below.
 - **Measured FTX-1 drive curve**, 5 W on 40 m: drive 5 -> 0.24 W, 7 -> 0.64,
   9 -> 2.24, 11 -> 3.50, then clamped: 13 -> 3.86, 15 -> 4.04, 17 -> 4.22.
   Five dB more drive bought 0.4 dB more output. Set drive about 1 dB below
@@ -1225,8 +1232,13 @@ What survives from it, and is worth keeping:
   the digimode receive gain IS settable while fldigi runs and takes effect
   on its next buffer; what is impossible is MEASURING it, which needs a
   recording. `park_decoder` does not help -- NULL modem, card still held.
-  The receive screen therefore sets the gain and says plainly that it has no
-  meter. **Do not "fix" that by stopping fldigi behind the operator's back.**
+  **Superseded 2026-11-28: the digimode receive screen now stops fldigi and
+  runs its own probe**, so both areas have a real dBFS meter against the
+  same -40 to -30 target. That is not "behind the operator's back" -- it is
+  a dedicated calibration screen the operator opened, it says the meter needs
+  a moment while fldigi lets go of the card, and `_wspr_give_audio` hands it
+  back on exit. Decoding stops while that screen is open, which is the price
+  of having a meter at all.
 - **Audio gain staging is in `docs/audio_gain_staging.md` and that file is
   authoritative.** The short version: four stages in series on transmit, the
   deck owns the first two, and **the coarse attenuation belongs in the ALSA
@@ -1240,10 +1252,13 @@ What survives from it, and is worth keeping:
 - **The radio's power meter is not a wattmeter and the deck no longer
   pretends otherwise.** Its face is logarithmic -- 0 to 10 in the first few
   percent of travel, 150 at full scale -- and CAT reports the needle's
-  position, which hamlib's `RFPOWER_METER_WATTS` multiplies by 100.
-  `Rigctld.power_meter` returns the deflection and the screens say to use
-  the radio's own meters. `PC;` via `power_control` is the one reliable
-  number on this path, in real watts.
+  position, which hamlib's `RFPOWER_METER_WATTS` multiplies by 100. On
+  2026-11-27 it reported "10.2 W" for what was almost certainly 5 W.
+  **`Rigctld.power_meter` and `Rigctld.meter_watts` were removed**, not
+  merely de-emphasised, and no screen shows a measured wattage: the deck
+  does not claim watts it cannot compute. `PC;` via `power_control` is the
+  one reliable number on this path, in real watts, and the screens tell the
+  operator to read the radio's own ALC and power meters.
 - **Each area asserts its OWN audio levels on arrival, and the two are
   fully decoupled.** `Deck._apply_area_levels`, called from `_ring` and
   from `_open_wspr`. There is one capture mixer and one playback mixer on
@@ -1252,31 +1267,36 @@ What survives from it, and is worth keeping:
   `WSPR_RX_GAIN` + `WSPR_TX_LEVEL`, `DIGI_RX_GAIN` + `DIGI_TX_DRIVE`.
   Without this the WSPR audio menu read 74% with WSPR off and 100% with it
   on, because the value was only applied at session start.
-- **Entering WSPR pins the playback mixer OPEN** (`WSPR_PLAYBACK_PCT`,
-  100%). WSPR scales the samples it renders, so the mixer belongs out of
-  its way; with it open, WSPR's output is decided by `WSPR_TX_LEVEL`
-  alone. Left alone it rode on whatever the digimodes had set `Speaker`
-  to, which coupled the two transmit levels while the receive ones were
-  independent. **This supersedes `wsprgain`'s docstring reasoning** that
+- **WSPR sets the playback mixer from `WSPR_TX_DRIVE` (50%), and pinning
+  it open was a fault.** `WSPR_PLAYBACK_PCT` is gone. For one afternoon the
+  deck pinned `Speaker` at 100% on the reasoning that WSPR scales its own
+  samples so the mixer belonged out of the way. That threw away about 20 dB
+  and left the software scale to find all of it: the operator's ALC
+  threshold moved to **1%, the minimum `WSPR_TX_LEVEL` has**, so there was
+  exactly one usable setting and no headroom under it. The coarse
+  attenuation belongs in the mixer, which has ~1 dB resolution over 37
+  steps. **This still supersedes `wsprgain`'s docstring reasoning** that
   WSPR must never touch the playback mixer because fldigi shares it: that
-  held when nothing re-asserted the digimodes' value, and they now set
-  their own on arrival. **`WSPR_TX_LEVEL` had to be recalibrated when this
-  landed**, because pinning the mixer open makes WSPR louder.
+  held when nothing re-asserted the digimodes' value, and each area now
+  sets its own on arrival.
 - **One procedure, two areas.** The calibration screens are one function,
   `render.wspr_cal_screen` with an `area`; both menus carry the same keys,
-  the same labels (`TX level`, `RX capture gain`) and the same footer. The
-  only wording that differs is the receive entry, because the deck can
-  measure a dBFS for WSPR and cannot for the digimodes -- fldigi holds the
-  capture stream. `tests/test_digical.py` asserts the symmetry so it
-  cannot drift apart.
-- **Both transmit screens show SET and MAKING, and a verdict.** The set
-  figure is the power control's position and does not move when an audio
-  level does; the measured figure is the only thing that confirms a change
-  had any effect. The verdict closes the loop -- "5.2 dB under the set
-  power, raise the level" / "matched" -- because the operator's job has one
-  unknown, the deck's audio output, and one target, the power the radio is
-  set to. `render.PWR_MATCH_DB` is 0.5, above this radio's ~0.2 dB meter
-  resolution so the verdict does not flicker.
+  the same labels (`TX level`, `RX capture gain`) and the same footer.
+  **As of 2026-11-28 the two menus are identical character for character**:
+  the digimode receive screen stops fldigi and measures, so the last
+  asymmetry in the wording is gone. `tests/test_digical.py` asserts the
+  symmetry so it cannot drift apart.
+- **Both transmit screens show the level and the SET power, and no
+  measured wattage.** `render.PWR_MATCH_DB`, the dB verdict and the meter
+  readout were all **removed** on the operator's instruction: "let's stop
+  claiming produced watts the deck can't compute ... this way we are
+  trusting the meters on the radio rather than models and calculations we
+  can't confirm." What remains is the level as a percentage **and its dB
+  equivalent**, the power control's position from `PC;`, and a three-line
+  procedure: raise until the ALC just engages, back off one step, confirm
+  the radio's power meter reads the power its control is set to. That is
+  the operator's own method, and it needs no number the deck cannot
+  defend.
 - **Levels step by the finest the hardware has, not by a ladder.** The
   transmit level is a software scale and moves by exactly 1%. The capture
   gain is an ALSA control with about 35 raw steps, so a percentage target
@@ -1303,14 +1323,19 @@ What survives from it, and is worth keeping:
   is the microphone monitor, shipped `[off]`, so choosing by "has a
   pvolume" sets a muted sidetone and leaves the drive untouched. Capture is
   `Mic`'s cvolume, which is what `WSPR_RX_CONTROL` addresses.
-- **`Speaker` is SHARED with WSPR's transmit audio**, and this is the one
-  real coupling between the two areas' levels. WSPR scales the samples it
-  renders rather than touching the mixer, exactly so it does not disturb
-  what fldigi plays through -- but both streams still pass through
-  `Speaker` on the way out, so moving the digimode drive moves WSPR's
-  absolute output as well even though `WSPR_TX_LEVEL` is unchanged. The
-  digimode transmit screen says so on screen. **Recheck WSPR transmit
-  after changing the digimode drive.**
+- **`Speaker` is shared hardware, and the two areas are still fully
+  decoupled.** Both `DIGI_TX_DRIVE` and `WSPR_TX_DRIVE` address it, because
+  there is one codec, but `_apply_area_levels` writes the arriving area's
+  own value every time the operator enters that area, so whatever the other
+  left on the control is overwritten before anything plays. **Do not
+  reintroduce a "shared with WSPR, recheck it after" warning.** One lived on
+  the digimode transmit screen, with matching notes on the receive screen
+  and in `config.py`, and all four were removed 2026-11-28: they described
+  the behavior from before the per-area restore existed, contradicted the
+  decoupling the operator had asked for, and the transmit one was the only
+  line that differed between the two otherwise identical screens. The
+  operator caught it: "the whole point was for these audio levels to be
+  fully decoupled ... is that true or a UI bug/mistake".
 - **The digimode drive is the PLAYBACK mixer** (`DIGI_TX_DRIVE` over
   `Speaker`), because fldigi plays through the codec like any other
   program. WSPR's
@@ -1335,15 +1360,93 @@ What survives from it, and is worth keeping:
 - **The two calibration screens are ONE function**,
   `render.wspr_cal_screen`, with an `area` argument. Keeping them one screen
   is what stops `+` and `-` coming to mean different things in the two
-  areas. The WSPR-only furniture is suppressed outside WSPR: no dBm column,
-  since nothing in the digimodes encodes a transmit power, and no empty
-  meter bar where the deck cannot record.
+  areas. The WSPR-only furniture is suppressed outside WSPR: no dBm
+  column, since nothing in the digimodes encodes a transmit power. The
+  meter is NOT WSPR-only any more -- both receive screens draw one, because
+  both stop fldigi and record.
 - **`DIGI_TX_DRIVE` and `DIGI_RX_GAIN` are in `_REMEMBERED`;
   `DIGI_TX_CONTROL` is not.** Levels reachable from a screen are
   preferences; a control name is a hardware address and a stale one beats a
   corrected default. `tests/test_state.py` enforces the same split over
   `DIGI_` as over `WSPR_`, so a new level setting cannot be added without
   classifying it.
+- **The measured operating points, 2026-11-28.** All four found by the
+  operator the same way -- raise to the ALC knee, back off one step, confirm
+  the radio's power meter. **WSPR transmit 9%** (10% also clean, 11%
+  engages the ALC), with `WSPR_TX_DRIVE` at 50%. **Digimode transmit 32%**,
+  which is -25.00 dB on the mixer. **Digimode receive 74%**, reading
+  -31 dBFS. **WSPR receive 97%**, reading -31 dBFS. These are the schema
+  defaults now, so a fresh deck starts where this one settled.
+  **The two transmit numbers differ legitimately** -- -25.0 dB in one stage
+  for the digimodes against -39.4 dB across two for WSPR -- because fldigi's
+  modem output is already well below the full-scale WAV the WSPR renderer
+  produces. A single shared number would be about 14 dB wrong for one of
+  them, which is the concrete reason the areas must hold separate values.
+- **Audio levels persist through the STATE FILE, not `cyberdeck.conf`.**
+  **Nothing writes `cyberdeck.conf`** -- it is where values start, not where
+  they are kept. `_save_state` writes `~/.local/state/cyberdeck.json`
+  atomically with `fsync` before `os.replace`, because the deck is switched
+  off by pulling its power. Both calibration screens call it the moment they
+  change a level. Verified on the deck 2026-11-28 by reading the codec after
+  a restart: `Speaker` at `12 [32%] [-25.00dB]`, `Mic` capture at
+  `26 [74%]`. Needs `REMEMBER_STATE = yes` and a writable `STATE_PATH`,
+  which are the schema defaults. **Percent and raw steps do not round-trip**
+  -- `Mic` capture has 35 steps, so 26 of 35 shows as 74% while the stored
+  value may read 75; both are step 26 and a one-count difference between
+  the state file and the mixer is this, not a bug.
+- **fldigi restarting underneath a running deck used to poison the
+  remembered mode, and THAT is what made "it always starts up in CW"
+  permanent.** fldigi is its own service and restarts without the terminal.
+  It comes back in whatever mode fldigi itself saved -- `mode_name:CW` in
+  `fldigi.prefs`, CW at 704 Hz on a stock configuration -- and
+  `_startup_done` latches True once and never clears, so nothing restored
+  the operator's mode. Ten seconds later `_persist_settled` saw the mode had
+  changed, took CW for a deliberate choice, and **wrote it to the state
+  file**. Every boot afterwards restored CW faithfully, which is why the
+  fault survived restarts and read as a startup bug rather than a save bug.
+  Reproduced on the deck 2026-11-28: a `systemctl restart cyberdeck-fldigi`
+  with the terminal untouched rewrote the state file from BPSK31/599 to
+  CW/704 within the minute. **`_watch_fldigi_restart` is the fix** -- on a
+  reconnect it restores `_saved_mode` and re-arms the startup rather than
+  adopting what fldigi chose, which reuses `_apply_radio_startup` (five
+  retries, and it says so when it loses) and gates `_persist_settled` so
+  nothing reaches the card while the restore is pending. Since fldigi runs
+  headless under Xvfb, a mode change the deck did not ask for can only mean
+  a restart, so **restore, never adopt**. Covered by 13 checks in
+  `tests/test_state.py`.
+- **Confirmed on a real power cycle, 2026-11-28.** The deck booted 19:52:46,
+  ran a WSPR session, and was checked after it ended: `fldigi.prefs` still
+  said `mode_name:CW` -- the trap was left in place deliberately -- and
+  fldigi was nonetheless running BPSK31 at 703 Hz, against BPSK31/704 in the
+  state file. That is the restore overriding fldigi's own saved mode through
+  a cold boot, which is the only test that counts. The 1 Hz is fldigi
+  quantizing the carrier to a waterfall bin on the way back, not a drift in
+  what was stored. All five audio keys survived the same power cycle
+  (`WSPR_TX_LEVEL` 9, `WSPR_RX_GAIN` 84, `WSPR_TX_DRIVE` 50,
+  `DIGI_TX_DRIVE` 32, `DIGI_RX_GAIN` 75).
+- **The codec carries the last area's levels, not the stored digimode
+  ones.** Straight after that session the mixer read `Speaker` 18 [49%] and
+  `Mic` capture 29 [83%], which are `WSPR_TX_DRIVE` 50 and `WSPR_RX_GAIN` 84
+  -- not the 32/75 in the state file. Correct behavior: `_apply_area_levels`
+  asserts an area's values on arrival, so the digimode numbers land when the
+  digimode area is entered and not before. Reading the mixer is therefore no
+  way to check what the digimodes are calibrated to; read the state file.
+  Verified on the panel after the restart: digimodes BPSK reads TX 32% /
+  RX 74%, WSPR reads TX 9% / RX gain 84%, each area its own pair.
+- **Restarting `cyberdeck-ui` alone does NOT test the mode restore.** fldigi
+  is a separate service and stays up, so it is already in the right mode and
+  the restore has nothing to do. The valid test forces `mode_name:CW` into
+  `/opt/cyberdeck/fldigi-config/fldigi.prefs` while fldigi is stopped, then
+  starts it. The docstring on `_apply_radio_startup` says the same thing
+  about the original fault: only a power cycle showed it.
+- **A running WSPR session stops fldigi, and that is not a fault.**
+  `cyberdeck-fldigi` reading `inactive` with `ConnectionRefusedError` on
+  port 7362 is the EXPECTED state during a session: WSPR owns the codec and
+  fldigi is stopped to release it. **Starting fldigi to "recover" takes the
+  capture stream away from WSPR** -- done by mistake 2026-11-28, and
+  `/proc/asound/card1/pcm0c/sub0/status` then showed an fldigi child as
+  `owner_pid` with no `arecord` at all, mid-session. Check for a session
+  before concluding fldigi is broken.
 - **The digimode F1 menu numbering**: Audio levels is `5`, the log hotkey
   `6`, the keys list `7`. While audio levels was being added, `5` was drawn
   as "Audio levels" and still cycled the log hotkey.
@@ -1354,9 +1457,13 @@ What survives from it, and is worth keeping:
   reintroduced in 2026-11, reported as "neither autoset rx or tx does
   anything for wspr", where the truth was that WSPR has to be on first.
   **Better still, state the requirement on the menu rather than waiting to
-  refuse** -- the WSPR audio menu now carries "WSPR must be ON for both"
-  when it is off, after the operator reported "i press the c hotkey and
-  nothing happens, with no explaination. the flow is bad."
+  refuse**, after the operator reported "i press the c hotkey and nothing
+  happens, with no explaination. the flow is bad." **The requirement then
+  inverted on 2026-11-28 and the menu line inverted with it**: it read
+  "WSPR must be ON for both" and now reads `stop WSPR first: its windows
+  hold the audio`, shown only while a session IS running. The screens take
+  the codec off fldigi themselves, so they need the absence of a session,
+  not its presence.
 - **`RFPOWER_METER_WATTS` answers 0.0 on an unkeyed radio; None means it
   could not be read.** `_digi_tx_preflight` refuses on None, so a test fake
   that returns None when unkeyed makes it refuse on a working radio.

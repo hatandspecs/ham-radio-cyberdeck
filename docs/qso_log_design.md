@@ -54,8 +54,8 @@ decides most of what follows.
 Absent means, specifically:
 
 * No key is bound. The log key falls through to the unhandled-key branch in
-  `_chat_key`, exactly as an unused key does today, and prints its diagnostic
-  to stderr.
+  `handle`, exactly as an unused key does today, and prints its
+  `chat: unhandled key` diagnostic to stderr.
 * No field appears in the status line. The line is already at its width budget
   (§5.2 of the design doc records that the radio's own mode was removed because
   seven columns were the difference between fldigi's second status field

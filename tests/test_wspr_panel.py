@@ -334,9 +334,15 @@ equals("13 items, with one to spare under the threshold",
 body = deck([TO_WSPR, F1["linux"]], "the menu keeps its values", settle=3.0)
 # The deck under test runs on its own defaults, so these are the configured
 # levels rather than the ones handed to `wspr_menu` above.
-# 25 and 100 are the shipped defaults as of 2026-11-27, measured on this
-# deck. See `config.WSPR_TX_LEVEL`.
-for want in ("20%", "1 h", "wspr.log", "TX 25%  RX 100%"):
+# **Read from the schema, not written here.** These are measured figures
+# and they moved three times in two days as the operator refined them --
+# 25, then 10, then 9 -- so hardcoding them meant this check failed on
+# every refinement with nothing actually wrong. `config.SCHEMA` is where
+# they live.
+import config as _cfg
+_tx = _cfg.SCHEMA["WSPR_TX_LEVEL"][0]
+_rx = _cfg.SCHEMA["WSPR_RX_GAIN"][0]
+for want in ("20%", "1 h", "wspr.log", f"TX {_tx}%  RX {_rx}%"):
     check(f"the menu still shows {want!r}", want in body, body)
 
 print("\nthe audio levels are one submenu, which is one job")
@@ -346,8 +352,8 @@ check("it opens", "WSPR AUDIO" in body, body[:120])
 # Both levels on one line, with the measured dBFS beside the gain it judges.
 # "TX level", not "TX audio": the two areas name this the same way now,
 # because it is the same knob doing the same job from the operator's side.
-check("the transmit level is there", "TX level 25%" in body, body)
-check("and the capture gain", "RX gain 100%" in body, body)
+check("the transmit level is there", f"TX level {_tx}%" in body, body)
+check("and the capture gain", f"RX gain {_rx}%" in body, body)
 check("and no reading until something has been captured",
       "no reading yet" in body, body)
 check("and the two calibration screens that set them",

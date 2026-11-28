@@ -218,7 +218,7 @@ the spot log, because both are derivable from the grids that are.
 │ WSPR   DECODE   TX   TX NEXT   HOP                               │
 │ max 100 W  5 W   37 dBm  snapped                                 │
 │ slot 0:05 [#.............] 1:54 to next: RX                      │
-│ TX audio 35%  RX gain 100%  level -37 dBFS                       │
+│ TX audio 9%  RX gain 97%  level -31 dBFS                         │
 │ heard 455    sent 1    upload on    session 46:42 left   decoding│
 │ WSPR started on 20 m — ^O ^P are locked until it stops           │
 │ F1 menu F2 session F3 band ↑↓ spots ^B inhibit ^C stop           │
@@ -246,7 +246,7 @@ room for the values this menu exists to show.
 │  u  Upload spots                 on                              │
 │  f  Spot log                     wspr.log                        │
 │  x  Export this session          455 heard, 1 sent               │
-│  a  Audio levels                 TX 35%  RX 100%                 │
+│  a  Audio levels                 TX 9%  RX 97%                   │
 │  z  Danger zone — clear spots                                    │
 │                                                                  │
 │                                                                  │
@@ -293,17 +293,21 @@ not, remembering what was found — the radio keeps a mode per band.
 ## The audio menu — `a` from the WSPR menu
 
 The levels are reported here and changed in the calibration screens, where
-there is a meter to watch. Both are refused while WSPR is off, with the
-reason given: they open the sound card, and fldigi holds it until WSPR
-takes it.
+there is a meter to watch. **Both are refused while WSPR is RUNNING** -- the
+opposite of what this said before 2026-11-28. The screens take the codec off
+fldigi for themselves, so a session is a competitor rather than a
+prerequisite: its capture window holds the card for 114 s of every 120. The
+requirement is stated on the menu while a session is up, as
+`stop WSPR first: its windows hold the audio`, rather than waiting to refuse
+a keypress.
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
 │ WSPR AUDIO                                                       │
 │                                                                  │
-│        TX audio 35%     RX gain 100%     -37 dBFS                │
+│        TX level 9%   RX gain 97%   level -31 dBFS                │
 │                                                                  │
-│▸ c  Calibrate transmit        a tone, + and - to set             │
+│▸ c  Calibrate transmit        a carrier, + and - to set          │
 │  m  Calibrate receive         a meter, + and - to set            │
 │                                                                  │
 │                                                                  │
@@ -324,23 +328,28 @@ takes it.
 
 ## Calibrating transmit — `c` from the audio menu
 
-`+` and `-` step the level while the tone is playing. The instrument is the
-radio's own power meter; the dBm is highlighted when the wattage lands
-exactly on a value WSPR can encode.
+`Enter` keys the carrier and `Enter` again unkeys it; `+` and `-` step the
+level by 1 while it plays. The instrument is **the radio's own ALC and power
+needles** -- the deck shows what the power control is SET to, from `PC;` in
+real watts, and no measured wattage, because this radio's meter is
+logarithmic and the deflection CAT reports is not a wattage. The dBm is
+highlighted when the set wattage lands exactly on a value WSPR can encode.
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
 │ WSPR CALIBRATE — TRANSMIT                                   20 m │
 │──────────────────────────────────────────────────────────────────│
 │                                                                  │
-│   TX audio level   35%                                           │
+│   TX level   9%     -20.9 dB                                     │
 │                                                                  │
-│ max 100 W  5 W   37 dBm  snapped                                 │
+│   set   5.0 W                                                    │
+│   37 dBm  snapped                                                │
 │                                                                  │
-│   transmitting — watch the radio's power meter                   │
+│   transmitting — watch the radio's meters                        │
 │                                                                  │
-│   Set the radio's drive so its meter reads what                  │
-│   the deck reports; watch the dBm highlight.                     │
+│   Raise the level until the radio's ALC just engages,            │
+│   then back off one step. Confirm the radio's power              │
+│   meter reads the power its control is set to.                   │
 │                                                                  │
 │                                                                  │
 │                                                                  │
@@ -364,13 +373,13 @@ owns the codec while it runs, and put back when the session ends.
 │ WSPR CALIBRATE — RECEIVE                                    20 m │
 │──────────────────────────────────────────────────────────────────│
 │                                                                  │
-│   RX capture gain   100%                                         │
+│   RX capture gain   97%     -0.3 dB                              │
 │                                                                  │
-│ [############::::::::::::......]  -37.0 dBFS  good               │
+│ [############::::::::::::......]  -31.0 dBFS  good               │
 │                                                                  │
 │   listening                                                      │
 │                                                                  │
-│   Aim for the marked stretch of the meter.                       │
+│   Target -40 to -30 dBFS, the marked stretch above.              │
 │   Too loud decodes worse than too quiet.                         │
 │                                                                  │
 │                                                                  │
@@ -383,6 +392,87 @@ owns the codec while it runs, and put back when the session ends.
 │  + - level   ^B inhibit   Esc back                               │
 └──────────────────────────────────────────────────────────────────┘
 ```
+
+## The digimode audio menu — `5` from the digimode F1 menu
+
+**The same procedure as WSPR's, in the same words.** One function draws both
+calibration screens (`render.wspr_cal_screen` with an `area`), and since
+2026-11-28 the two menus are identical character for character. What differs
+is only which setting is written: `DIGI_TX_DRIVE` and `DIGI_RX_GAIN` rather
+than WSPR's pair. The values are **independent** of WSPR's even though both
+areas drive the same `Speaker` and `Mic` controls -- each writes its own on
+arrival, so there is nothing to recheck after changing one.
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│ DIGIMODE AUDIO                                                   │
+│                                                                  │
+│        TX drive 32%   RX gain 74%   level -31 dBFS               │
+│                                                                  │
+│▸ c  Calibrate transmit        a carrier, + and - to set          │
+│  m  Calibrate receive         a meter, + and - to set            │
+│──────────────────────────────────────────────────────────────────│
+│ Esc back   ↑↓ move   the levels are set in those screens         │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+**Transmit needs fldigi RUNNING; receive needs it STOPPED.** That is the one
+asymmetry and it is forced by the hardware. The carrier is fldigi's own
+`main.tune` -- the deck has no other way to make one -- while a dBFS meter
+needs a recording, and fldigi holds the capture stream. So `m` stops fldigi,
+runs its own probe, and hands the card back on exit; decoding stops while
+that screen is open, which is the price of having a meter at all. **Both are
+refused while a WSPR session is running.**
+
+There is **no software stage** here, unlike WSPR: fldigi's output level is
+not settable over XML-RPC, so the playback mixer is the deck's only transmit
+lever in this area.
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│ DIGIMODE CALIBRATE — TRANSMIT                                    │
+│──────────────────────────────────────────────────────────────────│
+│                                                                  │
+│   TX level   32%     -25.0 dB                                    │
+│                                                                  │
+│   set   5.0 W                                                    │
+│                                                                  │
+│   transmitting — watch the radio's meters                        │
+│                                                                  │
+│   Raise the level until the radio's ALC just engages,            │
+│   then back off one step. Confirm the radio's power              │
+│   meter reads the power its control is set to.                   │
+│                                                                  │
+│  + - drive   Enter carrier on/off   ^C stop   Esc back           │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+No dBm row, because nothing in the digimodes encodes a transmit power the
+way a WSPR message does. The carrier has its own time limit,
+`DIGICAL_CARRIER_S`, because a carrier with no over behind it is exactly
+what a stuck transmitter looks like to `_watch_stuck_carrier` -- that
+watchdog dropped it after two seconds until it was given a longer leash.
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│ DIGIMODE CALIBRATE — RECEIVE                                     │
+│──────────────────────────────────────────────────────────────────│
+│                                                                  │
+│   RX capture gain   74%     -5.0 dB                              │
+│                                                                  │
+│ [############::::::::::::......]  -31.0 dBFS  good               │
+│                                                                  │
+│   listening                                                      │
+│                                                                  │
+│   Target -40 to -30 dBFS, the marked stretch above.              │
+│   Too loud decodes worse than too quiet.                         │
+│                                                                  │
+│  + - gain   Esc back                                             │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+The meter takes a moment to fill while fldigi lets go of the card, and the
+screen says so rather than showing an empty bar.
 
 ## The band plan — `^O` to it, or `F1` `4` from anywhere in deck & rig
 

@@ -175,10 +175,26 @@ where they are documented beside their values — see
 ## 7. Transmit safety
 
 > **Audio levels:** see
-> [`audio_gain_staging.md`](audio_gain_staging.md). The digimodes have
+> [`audio_gain_staging.md`](audio_gain_staging.md), which is authoritative
+> and carries the mermaid diagrams of both chains. The digimodes have
 > no software gain stage the deck can reach -- fldigi's own output level
 > is not settable over XML-RPC -- so `DIGI_TX_DRIVE` on the shared ALSA
 > playback mixer is the only transmit lever here.
+>
+> Measured 2026-11-28: **`DIGI_TX_DRIVE` 32%**, which is -25.00 dB on the
+> mixer, ALC out, radio making the power its control is set to.
+> **`DIGI_RX_GAIN` 74%**, reading -31 dBFS.
+>
+> **Both levels are fully decoupled from WSPR's** even though they address
+> the same `Speaker` and `Mic` controls: `Deck._apply_area_levels` writes
+> the arriving area's own values on entry. There is nothing to recheck after
+> changing one, and the "shared with WSPR, recheck it after" notes that once
+> said otherwise were removed 2026-11-28.
+>
+> **The receive calibration screen stops fldigi and measures.** It has a real
+> dBFS meter against the same -40 to -30 target as WSPR's, so the two menus
+> are now identical character for character. Decoding stops while that
+> screen is open, which is the price of the meter.
 
 
 The full treatment is `platform_design.md` §9. The three properties that shape

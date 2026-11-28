@@ -649,12 +649,12 @@ for m, who in ((wm, "WSPR"), (dm, "digimode")):
           "TX level" in row, row)
     check(f"{who} names its capture gain the same way",
           "RX gain" in row, row)
-# The one wording that differs, and why: the deck can measure a dBFS for
-# WSPR and cannot for the digimodes, because fldigi holds the stream.
-check("only the receive entry differs, over the meter",
-      "a meter" in dict(wm["items"])["m"]
-      and "no meter" in dict(dm["items"])["m"],
-      str([dict(wm["items"])["m"], dict(dm["items"])["m"]]))
+# **The entries are now identical, including receive.** They differed
+# while the digimodes had no meter; that screen stops fldigi and runs its
+# own probe now, so both areas offer the same thing in the same words.
+equals("every entry label matches between the areas",
+       [l for k, l in wm["items"] if k.strip()],
+       [l for k, l in dm["items"] if k.strip()])
 
 # Both calibration screens are one function with one label set.
 for kind in ("tx", "rx"):
@@ -806,5 +806,83 @@ src = inspect.getsource(cyberdeck.Deck._close_wspr_cal)
 check("close reuses _wspr_give_audio", "_wspr_give_audio" in src, src)
 check("and does not start fldigi itself",
       "cyberdeck-fldigi" not in src, src)
+
+
+
+print("\nthe digimode receive screen takes the card; transmit does not")
+# **The two sides need opposite things from fldigi.** Transmit needs it
+# RUNNING, because fldigi's own tune is what makes the carrier and the deck
+# has no other way to put a steady signal on the air in a digimode.
+# Receive needs it STOPPED, because a meter needs a recording and the codec
+# gives its capture stream to one client. That is why the digimodes could
+# not simply copy what the WSPR screens do.
+
+
+def dcal(kind, running=False):
+    d = cyberdeck.Deck.__new__(cyberdeck.Deck)
+    d.cfg = {"DIGI_TX_DRIVE": 40, "DIGI_RX_GAIN": 97}
+    d.wspr = Wspr(True) if running else None
+    d.digi_cal = ""
+    d.digi_cal_dbfs = None
+    d.digi_cal_from = ""
+    d.digi_cal_message = ""
+    d._digi_carrier_at = 0.0
+    d.menu = "digi_audio"
+    d.screen = cyberdeck.CHAT
+    d.notes = []
+    d._screen_note = lambda t: (d.notes.append(t),
+                                setattr(d, "digi_cal_message", t))
+    d._close_menu = lambda: setattr(d, "menu", "")
+    d._open_menu = lambda m, remember=True: setattr(d, "menu", m)
+    d._wspr_build = lambda: None
+    d.wspr_rx = Rx2()
+    d.fldigi = Fldigi()
+    d.took = []
+    d._wspr_take_audio = lambda: d.took.append("take") or True
+    d._wspr_give_audio = lambda: d.took.append("give")
+    d._open_digi_cal(kind)
+    return d
+
+
+d = dcal("rx")
+equals("receive opens", d.digi_cal, "rx")
+equals("and takes the card off fldigi", d.took, ["take"])
+d._close_digi_cal()
+equals("leaving gives it back", d.took, ["take", "give"])
+check("after stopping the probe", d.wspr_rx.stopped >= 1, d.wspr_rx.stopped)
+
+d = dcal("tx")
+equals("transmit opens", d.digi_cal, "tx")
+equals("and leaves fldigi alone — it makes the carrier", d.took, [])
+d._close_digi_cal()
+equals("so there is nothing to give back", d.took, [])
+
+# WSPR owning the codec blocks both, and says which.
+for kind in ("rx", "tx"):
+    d = dcal(kind, running=True)
+    equals(f"{kind} is refused while WSPR runs", d.digi_cal, "")
+    check(f"{kind} names WSPR as the holder", "stop WSPR" in said(d), said(d))
+
+# **The AGC is deliberately NOT silenced here**, unlike the WSPR screen.
+# Measure in the configuration the area actually runs in: WSPR silences the
+# codec's AGC for a session so its calibration must too, while the
+# digimodes run with it as the station leaves it.
+src = inspect.getsource(cyberdeck.Deck._open_digi_cal)
+check("the digimode screen does not touch the AGC",
+      "silence_agc" not in src, src[-400:])
+check("and says why", "AGC" in src and "configuration" in src, src[:100])
+
+# The probe feeds a real meter, so both areas show the same target.
+rx = "\n".join("".join(t for t, _a in ln) for ln in render.wspr_cal_screen(
+    62, 18, area="DIGIMODE",
+    state={"kind": "rx", "level": 97, "dbfs": -35.0}))
+check("a live digimode meter shows the target band",
+      f"{render.METER_GOOD_LO:.0f}" in rx, rx)
+check("and draws the bar", "[#" in rx, rx)
+
+dead = "\n".join("".join(t for t, _a in ln) for ln in render.wspr_cal_screen(
+    62, 18, area="DIGIMODE", state={"kind": "rx", "level": 97, "dbfs": None}))
+check("before the probe lands it says the meter is coming",
+      "moment while fldigi" in dead, dead)
 
 report()

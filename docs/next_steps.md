@@ -6,6 +6,14 @@ lives, how it is driven, and what it was built on; each ends with a **Built**
 note recording what was made and where the implementation departed from the
 specification.
 
+**The check counts in this file are as-of-build figures, not current ones.**
+They were right on 2026-10-22/23 and the suites have grown since: as of
+2026-11-28 `test_tuner` is 106 rather than 57, `test_logfromchat` 58 rather
+than 45, `test_bandplan` 54 rather than 70 and `test_bandscreens` 70 rather
+than 65. They are left as written because this is a dated record of what was
+built, not a description of the suite today. **`tools/run_tests.sh` is the
+authority on current counts**, and AGENTS.md is the file to keep current.
+
 ## Where each one stands after the first hardware session
 
 | # | Feature | On the panel |
@@ -973,7 +981,8 @@ change does not treat a deck-supplied callsign as work in progress.
 ### Answers to the open questions
 
 - **`^G`**, byte 7, which was unbound on every screen. Named in the digimodes
-  `F1` menu as item 5 rather than on the footer: that line is already 61 of
+  `F1` menu as item 6 -- item 5 when this was written, renumbered when
+  "Audio levels" took 5 -- rather than on the footer: that line is already 61 of
   66 columns at deck width, and the two widest tiers are the only place the
   ring is taught, which is worth more than a hint for a key the menu can
   carry.
@@ -1113,13 +1122,16 @@ grids. Neither needs anything added for this.
 `src/wsprmap.py` (projection, spots, band and direction filtering),
 `src/fbdraw.py` (the framebuffer), `tools/make_basemap.py` (off-deck),
 `WSPRMAP` in `cyberdeck.py`, `render.map_overlay`. `tests/test_wsprmap.py`
-95 checks, `tests/test_fbdraw.py` 30, `tests/test_mapscreen.py` 59. `m` on
-the WSPR screen.
+90 checks, `tests/test_fbdraw.py` 37, `tests/test_mapscreen.py` 40, as of
+2026-11-28. `m` on the WSPR screen.
 
 **No geopandas, no network, no image library on the deck.** The basemap is a
 zlib-compressed 1-bit mask, about 11 kB per view, generated off the deck and
-shipped on the card -- `src/basemap_focus.bin`, `basemap_global.bin`,
-`basemap_wide.bin`. Drawing it is pure arithmetic over `src/grid.py`'s math.
+shipped on the card -- `src/basemap_focus.bin` and `basemap_global.bin`.
+(A third, `basemap_wide.bin`, was built and then **dropped 2026-10-23**, "too
+nearly the same picture to be worth a press"; `wsprmap.VIEWS` is the
+authority on which views exist.) Drawing it is pure arithmetic over
+`src/grid.py`'s math.
 The dependency stack the prototype needed never reaches the Pi.
 
 **Direct framebuffer writes, not `fim` or `fbi`.** The handover problem the
@@ -1243,7 +1255,7 @@ boundary at the end of this section.
 ### Built 2026-10-22 — the LAN page. The Drive path is not built.
 
 `src/export.py`, `wifi.address`, `EXPORT` in `cyberdeck.py`,
-`render.export_screen`, `tests/test_export.py` (122 checks, driven over real
+`render.export_screen`, `tests/test_export.py` (135 checks as of 2026-11-28, driven over real
 HTTP against a server bound to loopback). Reached from the deck & rig `F1`
 menu as item 5.
 

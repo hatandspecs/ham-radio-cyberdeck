@@ -232,7 +232,7 @@ fix before restarting, not after.
 **The callsign is normally in the STATE file, not the conf, and an earlier
 version of this check called that a failure.** `cyberdeck.conf` on the deck has
 no `CALLSIGN`; the station identity was entered on the panel, so it lives in
-`station` inside `STATE_PATH` and `_restore_state` applies it at startup from
+`station` inside `STATE_PATH` and `_load_state` applies it at startup from
 `menus.STATION_FIELDS`. A bare `config.load()` prints an empty string and that
 is correct — which is why this reads both and says which one answered. Stopping
 the deploy over it, as the 2026-10-15 instructions did twice, wastes the one
