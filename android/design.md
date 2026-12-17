@@ -21,7 +21,7 @@ clients for things outside the program. They port very differently.
 
 | Layer | Modules | On Android |
 |---|---|---|
-| Pure logic | `qsolog`, `session`, `logform`, `activities`, `menus`, `wspr`, `wsprsched`, `wsprbands`, `bandplan`, `bandmodes`, `config`, `grid`, `wsprlog` | **Unchanged.** Plain Python with no terminal, sound card or serial port in it |
+| Pure logic | `qsolog`, `session`, `logform`, `activities`, `menus`, `wspr`, `wsprsched`, `wsprbands`, `bandplan`, `bandmodes`, `config`, `grid`, `wsprlog`, `decall` | **Unchanged.** Plain Python with no terminal, sound card or serial port in it. `port/check_pure_modules.py` imports each with `curses`, `fcntl`, `termios` and `tty` blocked, and all pass (2026-12-17) |
 | Rendering | `render.py` | **Unchanged.** Renderers return `(text, attribute)` segments, so any view that can paint a grid of styled cells can draw them |
 | Color schemes | `colors.py` | **Adapted.** The five schemes carry over; the code that programs the Linux console palette (`curses`, `fcntl`) does not |
 | Curses layer | `cyberdeck.py` main loop and key dispatch, `fbdraw.py`, `touch.py` | **Replaced.** No console, no `/dev/fb0`, no evdev. A view paints the 66x20 grid in Terminus Bold; Android delivers Bluetooth keyboard events, including Ctrl and F-keys, to the focused view |
@@ -102,6 +102,34 @@ hours with the screen off and depends on two-minute slot timing. That needs
 a foreground service with a persistent notification and a wake lock, which
 is ordinary for this kind of app but is a lifecycle the Pi never had.
 
+### 4.5 The clock
+
+WSPR transmissions start one second after the even minute and the decoder
+tolerates a couple of seconds of error, so the deck's slot timing is only as
+good as the clock under it. On the Pi that is `chrony`. On Android it is the
+phone's own time detection, which an app cannot change and which does not
+keep the clock close enough.
+
+The Pixel 9 Pro XL's `dumpsys time_detector` (2026-12-17) shows why. Network
+time comes from `time.android.com` on a scheduled refresh about every
+36 hours, and the clock is reset only when it is off by more than
+`mSystemClockUpdateThresholdMillis=2000`. The last three refreshes found it
+2.50, 2.89 and 2.86 s fast, after 36.2, 36.1 and 36.2 hours: a drift of about
+79 ms an hour, 22 ppm. So the phone's clock runs in a sawtooth from 0 to
+nearly 3 s fast, and is within 1 s of true only for the first 12 hours or so
+of each cycle. Q5 measured +1.81 s about 23 hours after a reset, which is
+what the drift predicts. Toggling "Set time automatically" does not help: a
+suggestion 1.8 s from the clock is under the 2 s threshold and is ignored.
+
+The app therefore keeps its own offset. It measures the offset from an NTP
+server by SNTP, as `clock_probe.py` does, and adds it to the system clock
+wherever slot timing is decided. At 79 ms an hour, one measurement an hour
+holds the error under a tenth of a second; a WSPR session in the field with
+no network keeps the last offset and drifts from there, about 0.2 s over a
+three-hour session. `wsprsched` takes `now` as an argument everywhere and
+holds no clock of its own, so the corrected time is passed in and nothing in
+`src/` changes.
+
 ## 5. Safety: the radio must always unkey
 
 On the Pi, every stop path unkeys: `_leave_cleanly` turns SIGTERM, SIGINT
@@ -115,11 +143,27 @@ Required before any Android build transmits:
 1. PTT read back after every key and unkey, as `wsprtx.py` does.
 2. Unkey in the foreground service's teardown and on USB detach.
 3. Keyed time bounded in the app, as `TX_TIMEOUT` is on the deck.
-4. A backstop in the radio itself, if the FTX-1 offers a transmit time-out
-   timer, so a vanished app cannot hold the air indefinitely.
+4. A backstop in the radio itself: the FTX-1's TX TIME OUT TIMER, so a
+   vanished app cannot hold the air indefinitely.
 
 Item 4 is the only one that survives the app being killed, which makes it
 the one that matters most.
+
+The timer is OPERATION SETTING > GENERAL > TX TIME OUT TIMER, OFF or 1 to
+30 minutes (Operating Manual p. 63). Over CAT it is menu item P1=03, P2=01,
+P3=12 (CAT manual Table 3), so `EX030112;` reads it and the answer carries
+two digits, `00` for off. **The shortest setting does not suit WSPR.** One
+WSPR transmission lasts about 110.6 s, so a 1-minute timer cuts every
+transmission short; 2 minutes is the shortest setting that lets a slot
+finish. For digimodes the timer bounds an over, and a long Olivia over can
+run past 2 minutes, so the setting is a choice per activity, not a constant.
+An app can read the timer at startup and refuse to transmit when it is off.
+
+`tx_probe.py` follows items 1 and 3 and part of 2: PTT read back, every
+exit path unkeys, and when the radio will not confirm the unkey it sends
+nothing but `TX0;` and asks for a hand unkey, rather than changing power,
+mode and frequency on a radio that may still be keyed.
+`feasibility/test_tx_probe.py` drives those paths against a fake radio.
 
 ## 6. Hardware constraints
 
@@ -159,7 +203,18 @@ on F-Droid or Google Play as long as its source is published.
 2. Does capture survive ten minutes with the screen off? (Q4.)
 3. Does the phone charge while hosting the radio? (Q6.)
 4. Which of the deck's modes does AndFLmsg's modem code cover?
-5. Does the FTX-1 have a transmit time-out timer, and what is its shortest
-   setting? (Section 5, item 4.)
-6. Phone or tablet: does a 66x20 grid at a legible size fit a phone held
-   in landscape, or is this a tablet project?
+5. ~~Does the FTX-1 have a transmit time-out timer?~~ Yes, 1 to 30 minutes
+   or off, readable over CAT (section 5). `cat_probe.py` reads it, so the
+   phone run confirms the CAT form on the radio.
+6. Phone or tablet: a phone. The deck's panel (5 in, 800x480, about
+   187 ppi) draws Terminus Bold on a 12x24 cell, about 3.3 mm tall. The
+   Pixel 9 Pro XL reports `Physical size: 1008x2244` at density 360 over
+   adb (2026-12-17): the "High resolution" display setting, which renders
+   the 6.8 in panel at about 364 ppi. In landscape that takes the deck's
+   own font at exactly twice its size, a 24x48 cell: 20 rows use 960 of
+   1,008 px and 66 columns use 1,584 of 2,244, with each glyph about
+   3.35 mm tall, the deck's size to within a few percent. The 48 px left
+   over vertically does not hold the status and navigation bars, so the
+   app runs immersive (system bars hidden). At "Full resolution"
+   (1344x2992) the doubling no longer fits evenly. Physical glyph size is
+   calculated from the panel's published dimensions, not measured.

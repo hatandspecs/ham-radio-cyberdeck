@@ -13,7 +13,8 @@ devices (CAT, audio in, audio out) at the same time?
 |---|---|
 | [`design.md`](design.md) | What the port involves: what carries over, what is replaced, the three routes and which one is worth taking, the safety problem, open questions |
 | [`feasibility_test.md`](feasibility_test.md) | The test procedure, run on a phone in Termux: seven questions, commands, expected output, a results table to fill in |
-| [`feasibility/`](feasibility/) | The scripts the test runs, and `test_feasibility.py`, which checks them off hardware |
+| [`feasibility/`](feasibility/) | The scripts the test runs. `test_feasibility.py` checks the encodings and audio analysis off hardware; `test_tx_probe.py` drives the transmit script's refusal, unkey and restore paths against a fake radio |
+| [`port/check_pure_modules.py`](port/check_pure_modules.py) | Imports the deck's pure-logic and rendering modules from `src/` with the console modules blocked, to check design.md section 2. Reads `src/`, changes nothing |
 
 ## Kept apart from the working deployments
 

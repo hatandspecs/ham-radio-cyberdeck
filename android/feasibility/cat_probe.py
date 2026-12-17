@@ -2,7 +2,7 @@
 
     termux-usb -r -E -e "python cat_probe.py" /dev/bus/usb/001/002   # the CP2105's path
 
-Sends only read commands (ID, VE, FA, MD, TX, PC, RM): nothing on the radio
+Sends only read commands (ID, VE, FA, MD, TX, PC, RM, EX): nothing on the radio
 changes. Passes when ID answers ID0840, the FTX-1's fixed identity.
 """
 from ftx1_usb import Cat, UsbDevice
@@ -15,6 +15,7 @@ READS = [
     ("TX;", "transmit state, expect TX0;"),
     ("PC;", "power: P1 1 field head, 2 SPA-1; then watts"),
     ("RM1;", "S meter, 0-255"),
+    ("EX030112;", "TX TIME OUT TIMER, minutes, 00 off (design.md section 5)"),
 ]
 
 cat = Cat(UsbDevice())

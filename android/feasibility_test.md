@@ -44,14 +44,78 @@ expected tone within 25 Hz and at least 10 dB above the rest of the
   15 MHz (check by ear on the radio first)
 - For Q7 only: a dummy load rated for at least 10 W
 
+## Step 0a: the phone over adb, before the radio (optional)
+
+Phone plugged into the laptop with an ordinary USB-C cable. The phone is
+the USB device here, not the host, so this cannot answer Q1 to Q3; it
+settles what the phone supports before the OTG cable is involved. Every
+command is a read-only query.
+
+On the phone: Settings, About phone, tap Build number seven times; then
+Developer options, USB debugging on. On the laptop (`sudo dnf install
+android-tools` once):
+
+```bash
+adb devices
+```
+
+Expect one serial and `device`. On `unauthorized`, accept the "Allow USB
+debugging?" prompt on the phone and run it again.
+
+```bash
+adb shell getprop ro.product.model
+adb shell getprop ro.build.version.release
+adb shell pm list features | grep -i usb
+```
+
+Expect the model, the Android version, and
+`feature:android.hardware.usb.host`. Without that feature line Q1 cannot
+pass on this phone.
+
+```bash
+adb shell dumpsys usb | grep -i -A6 port
+```
+
+The USB-C port's supported roles. Host mode (`host` or `dfp`) and power
+source (`source`) are what the radio needs from the phone.
+
+```bash
+adb shell wm size
+adb shell wm density
+```
+
+Screen size, for design.md open question 6.
+
+```bash
+adb shell settings get global settings_enable_monitor_phantom_procs
+adb shell device_config get activity_manager max_phantom_processes
+adb shell pm list packages | grep -i termux
+```
+
+The child-process limit that Q4 can run into (`null`, `true` or `32` mean
+it is in force), and whether Termux and Termux:API are installed.
+
+Later, the same cable replaces WiFi for the copy below:
+`adb forward tcp:8022 tcp:8022`, then `scp -P 8022 -r ... localhost:`.
+
 ## Step 0: set up Termux (once)
 
-Install **Termux** and **Termux:API** from the same source (F-Droid). The
-two must come from one source, or Termux:API cannot talk to Termux. Then in
-Termux:
+Install Termux from either source:
+
+- **Google Play** (the build used on the Pixel 9 Pro XL, 2026-12-17): Termux
+  alone. The Play build has `termux-usb`, `termux-microphone-record` and
+  `termux-media-player` built in, and there is no Termux:API app on Play.
+  The `termux-api` package still has to be installed for the commands to
+  exist; `termux-usb -h` then lists `-E`, which every probe here needs.
+- **F-Droid**: Termux and Termux:API, both from F-Droid. The two must come
+  from one source, or Termux:API cannot talk to Termux. Never pair a Play
+  Termux with an F-Droid Termux:API.
+
+Then in Termux:
 
 ```bash
 pkg update && pkg install python python-numpy libusb termux-api ffmpeg openssh
+termux-usb -h                                        # must list -E
 termux-microphone-record -f ~/mic-check.m4a -l 3   # first use: Android asks for the microphone permission
 ```
 
@@ -63,10 +127,11 @@ from its WiFi settings, on the laptop:
 scp -P 8022 -r ~/git_repos/ham-radio-cyberdeck/android/feasibility <phone-ip>:
 ```
 
-In Termux, confirm the copy with the off-hardware checks; expect `ALL PASS`:
+In Termux, confirm the copy with the off-hardware checks; expect `ALL PASS`
+from each:
 
 ```bash
-cd ~/feasibility && python test_feasibility.py
+cd ~/feasibility && python test_feasibility.py && python test_tx_probe.py
 ```
 
 ## Step 1 (Q1): list the radio's USB devices
@@ -104,7 +169,10 @@ termux-usb -r -E -e "python cat_probe.py" <cp2105-path>
 ```
 
 Expect `ID;  -> ID0840;`, the radio's frequency after `FA;`, `TX0;`, and
-`Q2 PASS`. An error at "claim interface 0" means the phone's kernel has a
+`Q2 PASS`. The last line reads the radio's TX TIME OUT TIMER
+(`EX030112;`): an answer such as `EX03011202;` (2 minutes) or
+`EX03011200;` (off) confirms the CAT form design.md section 5 relies on;
+record it. An error at "claim interface 0" means the phone's kernel has a
 serial driver bound to the CP2105; record the error text, since route 2's
 library handles that case differently from libusb.
 
@@ -170,10 +238,27 @@ Type `DUMMY LOAD` at the prompt. Expect the PO meter readings to sit near
 zero keyed-and-silent, rise clearly with the tone, `unkeyed: True`, the
 original power, mode and frequency restored, and `Q7 PASS`. Watch the radio:
 it should key and unkey visibly. If the script ever prints the
-UNKEY-BY-HAND banner, unkey the radio at once.
+UNKEY-BY-HAND banner, unkey the radio at once. In that case the script
+has sent nothing after its unkey attempts, so power, mode and frequency
+are left at 5 W, DATA-U and the WSPR dial; restore them by hand.
 
 If the tone played from the phone's speaker instead, Q7 fails on audio
 routing, which is the route 2 case above.
+
+## Phone facts from Step 0a
+
+Pixel 9 Pro XL, read over adb on 2026-12-17, phone attached to the laptop.
+
+| Query | Answer | What it means |
+|---|---|---|
+| Android version | 17 | |
+| Child-process limit | `null`, `null` | Defaults, so the limit is in force (32 processes, killed when exceeded). Lift it with Developer options, "Disable child process restrictions", before Q4 |
+| `usb.host` feature | present | Q1 can run on this phone |
+| Port modes | `supported_modes=dual`, `can_change_mode=true` | The port can be host or device |
+| Role combinations | source+host, sink+device | Listed with the laptop attached. Host while sinking power (charge-through, Q6) is not listed; whether it appears with a PD hub attached is what Q6 checks |
+| Source power | 5 V, 900 mA, fixed | All the phone offers the radio's USB devices. The FTX-1's USB-C port is also its PD charge input, which needs 15 V at 45 W (Operating Manual p. 7), so a 5 V source should not charge the battery; whether the radio draws on it anyway shows as phone battery drain during Q4 |
+| Screen | 1008x2244, density 360 | "High resolution" setting; design.md open question 6 |
+| Termux | not installed | Step 0 to do |
 
 ## Results
 
@@ -185,7 +270,7 @@ Fill in after a run.
 | Q2 | | |
 | Q3 | | |
 | Q4 | | |
-| Q5 | | |
+| Q5 | FAIL | Pixel 9 Pro XL, Android 17, Play Termux, 2026-12-17: phone clock +1.806 s fast against pool.ntp.org, +1.809 against time.google.com and +1.806 against time.cloudflare.com, round trips 0.10 to 0.11 s. The laptop's run of the same probe against four servers read within 0.02 s, so the probe and the servers are not the cause. The phone runs about 79 ms/h (22 ppm) fast and Android resets it only every ~36 h and only past a 2 s error; toggling automatic time did not move it (+1.66 s after). Not a blocker: the app keeps its own offset, design.md section 4.5 |
 | Q6 | | |
 | Q7 | | |
 
