@@ -1,7 +1,9 @@
 # Android port: design notes
 
-Status, 2026-12-16: proposal. The deciding facts come from
-[`feasibility_test.md`](feasibility_test.md), which has not been run yet.
+Status, 2026-12-17: proposal. The deciding facts come from
+[`feasibility_test.md`](feasibility_test.md), whose no-radio steps have run on
+a Pixel 9 Pro XL; Q1 to Q3, the ones that decide, need the radio and have
+not.
 
 ## 1. What is being proposed
 

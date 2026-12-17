@@ -1,7 +1,11 @@
 # Android: an alternative host for the deck
 
-**Status, 2026-12-16: an idea and a feasibility test. Nothing is built, and
-nothing here runs on the deck or the laptop.**
+**Status, 2026-12-17: an idea and a feasibility test, half run. Nothing is
+built, and nothing here runs on the deck.** The no-radio half ran on a
+Pixel 9 Pro XL (Android 17): Step 0a over adb, Step 0 in Play Store Termux,
+and Q5, which failed on clock drift with a known fix (design.md 4.5). The
+radio half, Q1 to Q4, Q6 and Q7, is next; `feasibility_test.md` "Where it
+stands" has the exact place to resume.
 
 The question is whether an Android phone or tablet, cabled to the FTX-1,
 could do what the Raspberry Pi 3A+ does today. This folder holds the design

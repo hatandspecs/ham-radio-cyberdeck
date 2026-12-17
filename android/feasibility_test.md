@@ -1,7 +1,24 @@
 # Android feasibility test
 
-Status, 2026-12-16: written and checked off hardware; not yet run on a
-phone.
+Status, 2026-12-17: the no-radio steps are done on a Pixel 9 Pro XL; the
+radio steps are not started.
+
+## Where it stands
+
+- **Done:** Step 0a (phone facts over adb, table below), Step 0 (Play
+  Store Termux with the `termux-api` package; `termux-usb -h` lists `-E`;
+  scripts copied to `~/feasibility`; both off-hardware test files pass on
+  the phone), Q5 (FAIL, explained: design.md section 4.5).
+- **Phone settings already made:** Disable child process restrictions on;
+  wireless debugging paired with the laptop. The wireless debugging port
+  changes when it restarts, so read it again before `adb connect`, and see
+  Step 0a for the ping-the-laptop-first workaround.
+- **Next:** Step 1 (Q1). Radio on, phone on the OTG cable, WWV audible.
+  `termux-usb -l` in Termux, then over wireless adb
+  `adb shell dumpsys usb | grep -iE "current_mode|power_role|data_role" -A1`,
+  expecting `dfp`, `source`, `host`. Then `usb_probe.py` on each path.
+- **The scripts on the phone** are the versions in this commit. Re-copy
+  `feasibility/` if any change after it.
 
 Run on an Android phone in Termux, with the FTX-1 on a USB-C OTG cable.
 Questions Q1 to Q6 are receive-only. Q7 transmits, is optional, and needs a
@@ -94,6 +111,18 @@ adb shell pm list packages | grep -i termux
 
 The child-process limit that Q4 can run into (`null`, `true` or `32` mean
 it is in force), and whether Termux and Termux:API are installed.
+
+For the radio steps, adb over WiFi keeps `dumpsys usb` readable while the
+phone's port is on the OTG cable: Developer options, Wireless debugging,
+pair with `adb pair <ip>:<pairing-port> <code>`, then `adb connect
+<ip>:<port>` using the address on the Wireless debugging screen (not the
+pairing port; the port changes whenever wireless debugging restarts). Turn
+off any VPN on the phone first, or the screen shows the VPN's address. If
+the laptop's `ping` to the phone says "Destination Host Unreachable" while
+`ping <laptop-ip>` from Termux succeeds, the laptop's ARP broadcast is not
+reaching the phone (seen on a 6 GHz WiFi link, 2026-12-17): ping the laptop
+from Termux first, then connect from the laptop at once. Wireless adb is a
+convenience; no step below depends on it.
 
 Later, the same cable replaces WiFi for the copy below:
 `adb forward tcp:8022 tcp:8022`, then `scp -P 8022 -r ... localhost:`.
